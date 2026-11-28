@@ -355,7 +355,40 @@ namespace ControleCerto.Modules.Mcp.Services
                           "required": []
                         }
                         """)!
-                }
+                },
+                Tool("get_dashboard_summary", "dashboard", "get", "Retorna o resumo financeiro consolidado do período informado.", "dashboard.read", """{"type":"object","properties":{"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"}},"required":["startDate","endDate"]}"""),
+                Tool("get_account_balances", "account", "balances", "Retorna o extrato consolidado de saldos das contas do usuário.", "accounts.read", """{"type":"object","properties":{},"required":[]}"""),
+                Tool("get_transaction_analytics", "transaction", "analytics", "Retorna transações do período e período anterior para análise comparativa.", "transactions.read", """{"type":"object","properties":{"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"creditDateBasis":{"type":"string","enum":["invoice","purchase"]}},"required":["startDate","endDate"]}"""),
+                Tool("list_credit_card_invoices", "credit_card", "invoices", "Lista faturas de cartão por período e, opcionalmente, por cartão.", "credit_cards.read", """{"type":"object","properties":{"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"creditCardId":{"type":"integer"}},"required":[]}"""),
+                Tool("list_recurring_transactions", "recurring_transaction", "list", "Lista as transações recorrentes do usuário.", "recurring_transactions.read", """{"type":"object","properties":{},"required":[]}"""),
+                Tool("list_investments", "investment", "list", "Lista os investimentos do usuário.", "investments.read", """{"type":"object","properties":{},"required":[]}"""),
+                Tool("get_investment_history", "investment", "history", "Retorna o histórico de movimentações de um investimento.", "investments.read", """{"type":"object","properties":{"investmentId":{"type":"integer","minimum":1}},"required":["investmentId"]}"""),
+                Tool("get_investment_analytics", "investment", "analytics", "Retorna indicadores de desempenho dos investimentos no período.", "investments.read", """{"type":"object","properties":{"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"investmentId":{"type":"integer","minimum":1}},"required":["startDate","endDate"]}"""),
+                Tool("create_account", "account", "create", "Cria uma conta financeira.", "accounts.create", """{"type":"object","properties":{"balance":{"type":"number"},"description":{"type":"string","maxLength":100},"bank":{"type":"string"},"color":{"type":"string"}},"required":["balance","bank","color"]}"""),
+                Tool("update_account", "account", "update", "Atualiza dados de uma conta existente.", "accounts.update", """{"type":"object","properties":{"accountId":{"type":"integer","minimum":1},"balance":{"type":"number"},"description":{"type":"string","maxLength":100},"bank":{"type":"string"},"color":{"type":"string"}},"required":["accountId"]}"""),
+                Tool("create_category", "category", "create", "Cria uma categoria de receita ou despesa.", "categories.create", """{"type":"object","properties":{"parentId":{"type":"integer","nullable":true},"name":{"type":"string","maxLength":60},"icon":{"type":"string"},"billType":{"type":"string","enum":["EXPENSE","INCOME"]},"color":{"type":"string"},"limit":{"type":"number","nullable":true}},"required":["name","icon","billType","color"]}"""),
+                Tool("update_category", "category", "update", "Atualiza uma categoria existente.", "categories.update", """{"type":"object","properties":{"categoryId":{"type":"integer","minimum":1},"name":{"type":"string","maxLength":60},"icon":{"type":"string"},"color":{"type":"string"},"parentId":{"type":"integer","nullable":true}},"required":["categoryId"]}"""),
+                Tool("create_credit_card", "credit_card", "create", "Cadastra um cartão de crédito vinculado a uma conta.", "credit_cards.create", """{"type":"object","properties":{"totalLimit":{"type":"number","exclusiveMinimum":0},"description":{"type":"string","maxLength":100},"accountId":{"type":"integer","minimum":1},"closeDay":{"type":"integer","minimum":1,"maximum":31},"dueDay":{"type":"integer","minimum":1,"maximum":31},"skipWeekend":{"type":"boolean"}},"required":["totalLimit","accountId","closeDay","dueDay","skipWeekend"]}"""),
+                Tool("update_credit_card", "credit_card", "update", "Atualiza limite ou descrição de um cartão de crédito.", "credit_cards.update", """{"type":"object","properties":{"creditCardId":{"type":"integer","minimum":1},"totalLimit":{"type":"number","exclusiveMinimum":0},"description":{"type":"string","maxLength":100}},"required":["creditCardId"]}"""),
+                Tool("create_investment", "investment", "create", "Cria um investimento.", "investments.create", """{"type":"object","properties":{"name":{"type":"string"},"initialAmount":{"type":"number","minimum":0},"startDate":{"type":"string","format":"date"},"description":{"type":"string"}},"required":["name"]}"""),
+                Tool("update_investment", "investment", "update", "Atualiza os dados cadastrais de um investimento.", "investments.update", """{"type":"object","properties":{"investmentId":{"type":"integer","minimum":1},"name":{"type":"string"},"startDate":{"type":"string","format":"date"},"description":{"type":"string"}},"required":["investmentId"]}"""),
+                Tool("deposit_investment", "investment", "deposit", "Registra um aporte em um investimento.", "investments.update", """{"type":"object","properties":{"investmentId":{"type":"integer","minimum":1},"amount":{"type":"number","exclusiveMinimum":0},"accountId":{"type":"integer","nullable":true},"occurredAt":{"type":"string","format":"date-time"},"note":{"type":"string"}},"required":["investmentId","amount"]}"""),
+                Tool("withdraw_investment", "investment", "withdraw", "Registra uma retirada de um investimento.", "investments.update", """{"type":"object","properties":{"investmentId":{"type":"integer","minimum":1},"amount":{"type":"number","exclusiveMinimum":0},"accountId":{"type":"integer","nullable":true},"occurredAt":{"type":"string","format":"date-time"},"note":{"type":"string"}},"required":["investmentId","amount"]}"""),
+                Tool("create_transfer", "transaction", "transfer", "Transfere um valor entre duas contas do usuário.", "transactions.create", """{"type":"object","properties":{"amount":{"type":"number","exclusiveMinimum":0},"purchaseDate":{"type":"string","format":"date","description":"Data no formato ISO 8601."},"accountOriginId":{"type":"integer","minimum":1},"accountDestinyId":{"type":"integer","minimum":1},"description":{"type":"string","maxLength":100}},"required":["amount","purchaseDate","accountOriginId","accountDestinyId"]}"""),
+                Tool("pay_credit_card_invoice", "credit_card", "pay_invoice", "Registra pagamento de uma fatura de cartão de crédito.", "credit_cards.update", """{"type":"object","properties":{"invoiceId":{"type":"integer","minimum":1},"amountPaid":{"type":"number","exclusiveMinimum":0},"description":{"type":"string","maxLength":100},"paymentDate":{"type":"string","format":"date"},"accountId":{"type":"integer","minimum":1},"justForRecord":{"type":"boolean"}},"required":["invoiceId","amountPaid","description","paymentDate","accountId"]}""")
+            };
+        }
+
+        private static McpToolMetadata Tool(string name, string resource, string action, string description, string permission, string schema)
+        {
+            return new McpToolMetadata
+            {
+                Name = name,
+                Resource = resource,
+                Action = action,
+                Description = description,
+                RequiredPermissions = new[] { permission },
+                Parameters = JsonNode.Parse(schema)!
             };
         }
     }

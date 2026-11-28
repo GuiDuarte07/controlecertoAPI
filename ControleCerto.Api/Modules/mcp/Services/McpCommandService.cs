@@ -2,6 +2,13 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControleCerto.DTOs.CreditPurchase;
+using ControleCerto.DTOs.Account;
+using ControleCerto.DTOs.Category;
+using ControleCerto.DTOs.CreditCard;
+using ControleCerto.DTOs.Invoice;
+using ControleCerto.DTOs.Investment;
+using ControleCerto.DTOs.RecurringTransaction;
+using ControleCerto.DTOs.TransferenceDTO;
 using ControleCerto.DTOs.Transaction;
 using ControleCerto.Enums;
 using ControleCerto.Errors;
@@ -9,6 +16,11 @@ using ControleCerto.Modules.Mcp.DTOs;
 using ControleCerto.Modules.Mcp.Models;
 using ControleCerto.Modules.Mcp.Services.Interfaces;
 using ControleCerto.Services.Interfaces;
+using ControleCerto.Modules.Dashboard.Services;
+using ControleCerto.Modules.TransactionAnalytics.DTOs;
+using ControleCerto.Modules.TransactionAnalytics.Services;
+using ControleCerto.Modules.InvestmentAnalytics.DTOs;
+using ControleCerto.Modules.InvestmentAnalytics.Services;
 
 namespace ControleCerto.Modules.Mcp.Services
 {
@@ -20,6 +32,11 @@ namespace ControleCerto.Modules.Mcp.Services
         private readonly IAccountService _accountService;
         private readonly ICategoryService _categoryService;
         private readonly ICreditCardService _creditCardService;
+        private readonly IInvestmentService _investmentService;
+        private readonly IRecurringTransactionService _recurringTransactionService;
+        private readonly IDashboardService _dashboardService;
+        private readonly ITransactionAnalyticsService _transactionAnalyticsService;
+        private readonly IInvestmentAnalyticsService _investmentAnalyticsService;
         private readonly ILogger<McpCommandService> _logger;
         private readonly JsonSerializerOptions _jsonSerializerOptions;
 
@@ -30,6 +47,11 @@ namespace ControleCerto.Modules.Mcp.Services
             IAccountService accountService,
             ICategoryService categoryService,
             ICreditCardService creditCardService,
+            IInvestmentService investmentService,
+            IRecurringTransactionService recurringTransactionService,
+            IDashboardService dashboardService,
+            ITransactionAnalyticsService transactionAnalyticsService,
+            IInvestmentAnalyticsService investmentAnalyticsService,
             ILogger<McpCommandService> logger)
         {
             _toolRegistryService = toolRegistryService;
@@ -38,6 +60,11 @@ namespace ControleCerto.Modules.Mcp.Services
             _accountService = accountService;
             _categoryService = categoryService;
             _creditCardService = creditCardService;
+            _investmentService = investmentService;
+            _recurringTransactionService = recurringTransactionService;
+            _dashboardService = dashboardService;
+            _transactionAnalyticsService = transactionAnalyticsService;
+            _investmentAnalyticsService = investmentAnalyticsService;
             _logger = logger;
             _jsonSerializerOptions = new JsonSerializerOptions
             {
@@ -92,6 +119,26 @@ namespace ControleCerto.Modules.Mcp.Services
                     "account:list" => await ExecuteListAccountsAsync(tokenClaims.UserId),
                     "category:list" => await ExecuteListCategoriesAsync(tokenClaims.UserId),
                     "credit_card:list" => await ExecuteListCreditCardsAsync(tokenClaims.UserId),
+                    "dashboard:get" => await ExecuteGetDashboardAsync(request.Payload, tokenClaims.UserId),
+                    "account:balances" => await ExecuteGetAccountBalancesAsync(tokenClaims.UserId),
+                    "transaction:analytics" => await ExecuteGetTransactionAnalyticsAsync(request.Payload, tokenClaims.UserId, cancellationToken),
+                    "credit_card:invoices" => await ExecuteListCreditCardInvoicesAsync(request.Payload, tokenClaims.UserId),
+                    "recurring_transaction:list" => await ExecuteListRecurringTransactionsAsync(tokenClaims.UserId),
+                    "investment:list" => await ExecuteListInvestmentsAsync(tokenClaims.UserId),
+                    "investment:history" => await ExecuteGetInvestmentHistoryAsync(request.Payload, tokenClaims.UserId),
+                    "investment:analytics" => await ExecuteGetInvestmentAnalyticsAsync(request.Payload, tokenClaims.UserId, cancellationToken),
+                    "account:create" => await ExecuteCreateAccountAsync(request.Payload, tokenClaims.UserId),
+                    "account:update" => await ExecuteUpdateAccountAsync(request.Payload, tokenClaims.UserId),
+                    "category:create" => await ExecuteCreateCategoryAsync(request.Payload, tokenClaims.UserId),
+                    "category:update" => await ExecuteUpdateCategoryAsync(request.Payload, tokenClaims.UserId),
+                    "credit_card:create" => await ExecuteCreateCreditCardAsync(request.Payload, tokenClaims.UserId),
+                    "credit_card:update" => await ExecuteUpdateCreditCardAsync(request.Payload, tokenClaims.UserId),
+                    "investment:create" => await ExecuteCreateInvestmentAsync(request.Payload, tokenClaims.UserId),
+                    "investment:update" => await ExecuteUpdateInvestmentAsync(request.Payload, tokenClaims.UserId),
+                    "investment:deposit" => await ExecuteInvestmentMovementAsync(request.Payload, tokenClaims.UserId, "deposit"),
+                    "investment:withdraw" => await ExecuteInvestmentMovementAsync(request.Payload, tokenClaims.UserId, "withdraw"),
+                    "transaction:transfer" => await ExecuteCreateTransferAsync(request.Payload, tokenClaims.UserId),
+                    "credit_card:pay_invoice" => await ExecutePayInvoiceAsync(request.Payload, tokenClaims.UserId),
                     _ => McpCommandResponse.FromError("command", "Tool registrada sem implementação.")
                 };
             }
@@ -355,6 +402,169 @@ namespace ControleCerto.Modules.Mcp.Services
             return await ToMcpResponseAsync(_creditCardService.GetCreditCardInfo(userId));
         }
 
+        private async Task<McpCommandResponse> ExecuteGetDashboardAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out DashboardSummaryPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var validationErrors = ValidateModel(model);
+            if (validationErrors.Count > 0) return McpCommandResponse.FromErrors(validationErrors);
+            if (model.StartDate > model.EndDate) return McpCommandResponse.FromError("dateRange", "startDate não pode ser posterior a endDate.");
+            return await ToMcpResponseAsync(_dashboardService.GetHomeDashboardAsync(userId, ToUtc(model.StartDate), ToUtc(model.EndDate)));
+        }
+
+        private async Task<McpCommandResponse> ExecuteGetAccountBalancesAsync(int userId)
+        {
+            return await ToMcpResponseAsync(_accountService.GetBalanceStatementAsync(userId, null, null));
+        }
+
+        private async Task<McpCommandResponse> ExecuteGetTransactionAnalyticsAsync(JsonElement? payload, int userId, CancellationToken cancellationToken)
+        {
+            var error = TryDeserializePayload(payload, true, out TransactionAnalyticsRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            if (model.StartDate > model.EndDate) return McpCommandResponse.FromError("dateRange", "startDate não pode ser posterior a endDate.");
+            return await ToMcpResponseAsync(_transactionAnalyticsService.GetAsync(model, userId, cancellationToken));
+        }
+
+        private async Task<McpCommandResponse> ExecuteListCreditCardInvoicesAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, false, out CreditCardInvoicesPayload? model);
+            if (error is not null) return error;
+            model ??= new CreditCardInvoicesPayload();
+            var start = model.StartDate ?? DateTime.UtcNow.Date.AddMonths(-1);
+            var end = model.EndDate ?? DateTime.UtcNow.Date.AddMonths(2);
+            if (start > end) return McpCommandResponse.FromError("dateRange", "startDate não pode ser posterior a endDate.");
+            return await ToMcpResponseAsync(_creditCardService.GetInvoicesByDateAsync(userId, start, end, model.CreditCardId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteListRecurringTransactionsAsync(int userId)
+        {
+            var data = await _recurringTransactionService.GetRecurringTransactionsAsync(userId);
+            return McpCommandResponse.FromSuccess(data);
+        }
+
+        private async Task<McpCommandResponse> ExecuteListInvestmentsAsync(int userId)
+        {
+            return await ToMcpResponseAsync(_investmentService.GetInvestmentsAsync(userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteGetInvestmentHistoryAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out InvestmentIdPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var validationErrors = ValidateModel(model);
+            if (validationErrors.Count > 0) return McpCommandResponse.FromErrors(validationErrors);
+            return await ToMcpResponseAsync(_investmentService.GetInvestmentHistoryAsync(model.InvestmentId, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteGetInvestmentAnalyticsAsync(JsonElement? payload, int userId, CancellationToken cancellationToken)
+        {
+            var error = TryDeserializePayload(payload, true, out InvestmentAnalyticsRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            if (model.StartDate > model.EndDate) return McpCommandResponse.FromError("dateRange", "startDate não pode ser posterior a endDate.");
+            return await ToMcpResponseAsync(_investmentAnalyticsService.GetAsync(model, userId, cancellationToken));
+        }
+
+        private async Task<McpCommandResponse> ExecuteCreateAccountAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out CreateAccountRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var validationErrors = ValidateModel(model);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_accountService.CreateAccountAsync(model, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteUpdateAccountAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out UpdateAccountPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var request = new UpdateAccountRequest { Id = model.AccountId, Balance = model.Balance, Description = model.Description, Bank = model.Bank, Color = model.Color };
+            var validationErrors = ValidateModel(request);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_accountService.UpdateAccountAsync(request, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteCreateCategoryAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out CreateCategoryRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var validationErrors = ValidateModel(model);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_categoryService.CreateCategoryAsync(model, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteUpdateCategoryAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out UpdateCategoryPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var request = new UpdateCategoryRequest { Id = model.CategoryId, Name = model.Name, Icon = model.Icon, Color = model.Color, ParentId = model.ParentId };
+            var validationErrors = ValidateModel(request);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_categoryService.UpdateCategoryAsync(request, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteCreateCreditCardAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out CreateCreditCardRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var validationErrors = ValidateModel(model);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_creditCardService.CreateCreditCardAsync(model, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteUpdateCreditCardAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out UpdateCreditCardPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var request = new UpdateCreditCardRequest { Id = model.CreditCardId, TotalLimit = model.TotalLimit, Description = model.Description };
+            var validationErrors = ValidateModel(request);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_creditCardService.UpdateCreditCardAsync(request, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteCreateInvestmentAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out CreateInvestmentRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            return await ToMcpResponseAsync(_investmentService.CreateInvestmentAsync(model, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteUpdateInvestmentAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out UpdateInvestmentPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var request = new UpdateInvestmentRequest { Id = model.InvestmentId, Name = model.Name, StartDate = model.StartDate, Description = model.Description };
+            return await ToMcpResponseAsync(_investmentService.UpdateInvestmentAsync(request, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteInvestmentMovementAsync(JsonElement? payload, int userId, string movement)
+        {
+            var error = TryDeserializePayload(payload, true, out InvestmentMovementPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var request = new DepositInvestmentRequest { InvestmentId = model.InvestmentId, Amount = model.Amount, AccountId = model.AccountId, OccurredAt = model.OccurredAt, Note = model.Note };
+            return movement == "deposit"
+                ? await ToMcpResponseAsync(_investmentService.DepositAsync(request, userId))
+                : await ToMcpResponseAsync(_investmentService.WithdrawAsync(request, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecuteCreateTransferAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out CreateTransferenceRequest? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var validationErrors = ValidateModel(model);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_transactionService.CreateTransferenceAsync(model, userId));
+        }
+
+        private async Task<McpCommandResponse> ExecutePayInvoiceAsync(JsonElement? payload, int userId)
+        {
+            var error = TryDeserializePayload(payload, true, out InvoicePaymentPayload? model);
+            if (error is not null || model is null) return error ?? McpCommandResponse.FromError("payload", "Payload inválido.");
+            var request = new CreteInvoicePaymentRequest
+            {
+                InvoiceId = model.InvoiceId,
+                AccountId = model.AccountId,
+                AmountPaid = model.AmountPaid,
+                Description = model.Description,
+                PaymentDate = model.PaymentDate,
+                JustForRecord = model.JustForRecord
+            };
+            var validationErrors = ValidateModel(request);
+            return validationErrors.Count > 0 ? McpCommandResponse.FromErrors(validationErrors) : await ToMcpResponseAsync(_creditCardService.PayInvoiceAsync(request, userId));
+        }
+
         private static string NormalizeValue(string value)
         {
             return value.Trim().ToLowerInvariant();
@@ -450,6 +660,76 @@ namespace ControleCerto.Modules.Mcp.Services
             }
 
             return McpCommandResponse.FromError("command", domainResult.Error.ErrorMessage);
+        }
+
+        private sealed class DashboardSummaryPayload
+        {
+            [Required] public DateTime StartDate { get; set; }
+            [Required] public DateTime EndDate { get; set; }
+        }
+
+        private sealed class CreditCardInvoicesPayload
+        {
+            public DateTime? StartDate { get; set; }
+            public DateTime? EndDate { get; set; }
+            public long? CreditCardId { get; set; }
+        }
+
+        private sealed class InvestmentIdPayload
+        {
+            [Range(1, long.MaxValue)] public long InvestmentId { get; set; }
+        }
+
+        private sealed class UpdateAccountPayload
+        {
+            [Range(1, int.MaxValue)] public int AccountId { get; set; }
+            public double? Balance { get; set; }
+            public string? Description { get; set; }
+            public string? Bank { get; set; }
+            public string? Color { get; set; }
+        }
+
+        private sealed class UpdateCategoryPayload
+        {
+            [Range(1, int.MaxValue)] public int CategoryId { get; set; }
+            public string? Name { get; set; }
+            public string? Icon { get; set; }
+            public string? Color { get; set; }
+            public long? ParentId { get; set; }
+        }
+
+        private sealed class UpdateCreditCardPayload
+        {
+            [Range(1, int.MaxValue)] public int CreditCardId { get; set; }
+            public double? TotalLimit { get; set; }
+            public string? Description { get; set; }
+        }
+
+        private sealed class UpdateInvestmentPayload
+        {
+            [Range(1, long.MaxValue)] public long InvestmentId { get; set; }
+            public string? Name { get; set; }
+            public DateTime? StartDate { get; set; }
+            public string? Description { get; set; }
+        }
+
+        private sealed class InvestmentMovementPayload
+        {
+            [Range(1, long.MaxValue)] public long InvestmentId { get; set; }
+            [Range(0.01, double.MaxValue)] public double Amount { get; set; }
+            public long? AccountId { get; set; }
+            public DateTime? OccurredAt { get; set; }
+            public string? Note { get; set; }
+        }
+
+        private sealed class InvoicePaymentPayload
+        {
+            [Range(1, long.MaxValue)] public long InvoiceId { get; set; }
+            [Range(0.01, double.MaxValue)] public double AmountPaid { get; set; }
+            [Required, MaxLength(100)] public string Description { get; set; } = string.Empty;
+            [Required] public DateTime PaymentDate { get; set; }
+            [Range(1, long.MaxValue)] public long AccountId { get; set; }
+            public bool JustForRecord { get; set; }
         }
     }
 }
